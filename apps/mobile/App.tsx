@@ -78,6 +78,11 @@ const speakerOptions: { mode: SpeakerMode; label: string }[] = [
   { mode: "candidate", label: "我在回答" },
   { mode: "interviewer", label: "面试官提问" },
 ];
+const demoQuestions = [
+  { label: "Agent 评测", question: "如何评测一个 Agent？" },
+  { label: "工具超时与重试", question: "Agent 调用退款接口超时了，能直接重试吗？" },
+  { label: "系统延迟", question: "如果要优化一个系统的响应延迟，你会怎么做？" },
+];
 function Button({
   label,
   icon,
@@ -916,6 +921,23 @@ function Workspace() {
                         ))}
                       </ScrollView>
                     )}
+                    {active && assistant.mode === "demo" && (
+                      <View style={{ gap: 8 }}>
+                        <Text style={s.smallMuted}>选择预设面试题，查看完整参考回答</Text>
+                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                          {demoQuestions.map((exercise) => (
+                            <Button
+                              key={exercise.label}
+                              label={exercise.label}
+                              kind="secondary"
+                              small
+                              disabled={pending || paused}
+                              onPress={() => assistant.ask(exercise.question, true)}
+                            />
+                          ))}
+                        </View>
+                      </View>
+                    )}
                     {active && !assistant.enrolling && (
                       <View style={s.manualBox}>
                         <Icon name="file" size={18} color={C.muted} />
@@ -1016,19 +1038,6 @@ function Workspace() {
                                 kind="secondary"
                                 onPress={() => assistant.stop()}
                               />
-                              {assistant.mode === "demo" && (
-                                <Button
-                                  label="演示下一个问题"
-                                  kind="ghost"
-                                  small
-                                  disabled={paused || pending}
-                                  onPress={() =>
-                                    assistant.ask(
-                                      "你如何处理项目中的团队分歧？",
-                                    )
-                                  }
-                                />
-                              )}
                             </>
                           )}
                         </View>

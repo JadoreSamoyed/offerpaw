@@ -60,12 +60,27 @@ export function liveAnswerSource(config: Config, getContext: () => string[], fet
   };
 }
 
+// These exact practice prompts have scripted answers, not generated tool results.
+const demoPracticeAnswers = [
+  {
+    questions: ['如何评测一个 Agent？', 'How would you evaluate an agent?'],
+    zh: '【演示回答】我会先明确任务的通过标准，再用固定数据核对结果和工具记录。比如查快递，回答必须对应当前用户的目标订单，物流状态要有工具数据依据，不能编造送达时间。工具选错、参数错误和回答无依据要分别定位，不强制所有正确方案采用同一调用顺序。\n\n题集要同时覆盖正常查询、订单不明确、接口超时和无权访问，并写好每类情况的预期行为。每次修改模型、提示词或工具后，重置环境并重复跑这些用例，分别比较各类通过率、耗时和成本，再把新发现的问题补进回归题集。权限也必须由服务端校验，不能只靠提示词。',
+    en: '[Demo answer] I would define success first, then compare the result with known data and tool records. For shipment tracking, the answer must refer to the current user\'s intended order and report only supported facts, without inventing a delivery estimate. I would inspect tool selection and arguments without requiring every correct solution to use the same call sequence.\n\nMy fixed test suite would cover valid queries, ambiguous orders, timeouts and unauthorized access, each with an expected outcome. After changing the model, prompt or tools, I would reset the environment, repeat the cases and compare results by category alongside latency and cost. New failures become regression cases. Authorization must also be enforced by the service, not just the prompt.',
+  },
+  {
+    questions: ['Agent 调用退款接口超时了，能直接重试吗？', 'An agent\'s refund API call timed out. Can it retry immediately?'],
+    zh: '【演示回答】不能仅凭超时就直接重试，因为超时表示结果未知，退款可能已完成，只是响应没有送达。我会保留原业务操作记录，用原操作 ID 或已知退款 ID 查询，并结合通知和服务端记录核对；一次未查到也不能证明没有执行。\n\n只有接口支持幂等、保证仍有效且符合重试规则时，才沿用首次调用前已持久化的同一个幂等键和相同参数重试，不能让 Agent 生成新键再退一次。已成功就返回原结果，处理中就等待并查询；状态仍未知、幂等期限已过或没有安全重试保证时，先核对或转人工。幂等要靠服务端约定与实现，不能只靠提示词。',
+    en: '[Demo answer] I would not retry just because the call timed out. The outcome is unknown: the refund may have completed even though its response was lost. I would retain the original operation record, query its status using the operation or known refund ID, and reconcile notifications and server records. A single not-found response does not prove that nothing happened.\n\nI would retry only under the provider\'s still-valid idempotency and retry contract, using the same key persisted before the first attempt and unchanged parameters. The agent must not generate a new key for another refund. I would return an existing success, wait and query pending work, and reconcile or escalate unresolved outcomes when safe retries are not guaranteed. The service must enforce idempotency; a prompt cannot guarantee it.',
+  },
+];
+
 export const demoAnswerSource: AnswerSource = async function* (question, profile, signal) {
-  const text = profile.language === 'en'
+  const practice = demoPracticeAnswers.find(item => item.questions.includes(question.trim()));
+  const text = practice?.[profile.language] ?? (profile.language === 'en'
     ? '[Demo answer] I would first identify where the response time is being spent, using tracing and latency metrics. Then I would focus on the largest bottleneck, such as a slow database query or an unnecessary network call.\n\nAfter making a change, I would compare performance under the same load and check that error rates and data consistency remain acceptable. I would judge the result by the improvement users actually experience.'
     : /并发|性能|延迟|响应/.test(question)
       ? '【演示回答】我会先通过监控和链路追踪，确认时间主要花在数据库、网络调用还是业务计算上，再优先处理最大的瓶颈。比如数据库查询慢，我会检查执行计划和索引；重复请求多，我会评估是否适合加缓存。\n\n优化后，我会在相同负载下对比响应时间和错误率，确认速度提升没有影响数据一致性，再逐步上线。'
-      : '【演示回答】如果接手一个新项目，我会先确认业务目标和交付要求，再把任务拆成可以验证的小步骤。我会优先验证风险最大的环节，尽早暴露问题，并及时同步进展。\n\n遇到不同方案时，我会结合效果、成本和维护难度做选择。交付后，我会对照最初的目标检查结果，再决定下一步需要改进的地方。';
+      : '【演示回答】如果接手一个新项目，我会先确认业务目标和交付要求，再把任务拆成可以验证的小步骤。我会优先验证风险最大的环节，尽早暴露问题，并及时同步进展。\n\n遇到不同方案时，我会结合效果、成本和维护难度做选择。交付后，我会对照最初的目标检查结果，再决定下一步需要改进的地方。');
   for (const piece of text.match(/.{1,12}|\n/g) ?? []) {
     await delay(24, undefined, { signal });
     yield piece;

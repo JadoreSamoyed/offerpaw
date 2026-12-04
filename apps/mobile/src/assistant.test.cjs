@@ -327,3 +327,34 @@ test('late transcript final retains chronological order while adding confirmed s
     ['a', 'interviewer', true], ['b', 'candidate', false],
   ]);
 });
+
+test('switching demo exercises ignores late answer events from the interrupted question', async () => {
+  const h = await hookHarness();
+  const ws = await h.start('auto', 'demo');
+  await h.event({ type: 'question.detected', id: 'old', text: '延迟问题', speaker: 'interviewer' });
+  await h.event({ type: 'answer.start', questionId: 'old', source: 'fresh' });
+  await h.event({ type: 'answer.delta', questionId: 'old', text: '旧回答开头' });
+  assert.equal(h.api.ask('如何评测一个 Agent？', true), true);
+  assert.deepEqual(ws.sent.at(-1), { type: 'question.ask', text: '如何评测一个 Agent？', bypassCache: true });
+  await h.event({ type: 'question.detected', id: 'new', text: '如何评测一个 Agent？', speaker: 'interviewer' });
+  await h.event({ type: 'answer.start', questionId: 'new', source: 'fresh' });
+  await h.event({ type: 'answer.delta', questionId: 'new', text: '核对任务结果' });
+  for (const event of [
+    { type: 'answer.start', questionId: 'old', source: 'cache' },
+    { type: 'answer.timing', questionId: 'old', requestToFirstTokenMs: 999 },
+    { type: 'answer.delta', questionId: 'old', text: '过期尾部' },
+    { type: 'answer.done', questionId: 'old', latencyMs: 999 },
+    { type: 'answer.done', questionId: 'unknown', latencyMs: 999 },
+  ]) await h.event(event);
+  assert.equal(h.api.stage, 'thinking');
+  assert.equal(h.api.questions[0].answer, '旧回答开头');
+  assert.equal(h.api.questions[0].interrupted, true);
+  assert.equal(h.api.questions[0].latencyMs, undefined);
+  assert.equal(h.api.questions[1].answer, '核对任务结果');
+  assert.equal(h.api.questions[1].done, false);
+  await h.event({ type: 'answer.done', questionId: 'new', latencyMs: 120 });
+  assert.equal(h.api.stage, 'listening');
+  assert.equal(h.api.questions[1].done, true);
+  await h.api.stop();
+  assert.deepEqual(h.calls.saved[0].questions.map((q) => q.answer), ['旧回答开头', '核对任务结果']);
+});

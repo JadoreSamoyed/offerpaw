@@ -58,6 +58,63 @@ test('demo WS lifecycle streams tagged answer, pauses, resumes and stops cleanly
   await f.waitFor(e => e.type === 'session.stopped');
 });
 
+test('rapid Agent practice switches replay the last selection without stale answers or the default question', async t => {
+  const f = await fixture(t, {}, { demoDelayMs: 250 });
+  const evaluation = '如何评测一个 Agent？';
+  const refund = 'Agent 调用退款接口超时了，能直接重试吗？';
+  f.socket.send(JSON.stringify({ ...start, profile: { ...profile, language: 'en' } }));
+  await f.waitFor(e => e.type === 'session.ready');
+  f.socket.send(JSON.stringify({ type: 'question.ask', text: evaluation, bypassCache: true }));
+  const first = await f.waitFor(e => e.type === 'question.detected' && e.text === evaluation);
+  assert.ok(first.type === 'question.detected');
+  const firstAcceptedAt = Date.now();
+  await f.waitFor(e => e.type === 'answer.delta' && e.questionId === first.id);
+  assert.equal(f.events.some(e => e.type === 'answer.done' && e.questionId === first.id), false);
+  f.socket.send(JSON.stringify({ type: 'question.ask', text: refund, bypassCache: true }));
+  const second = await f.waitFor(e => e.type === 'question.detected' && e.text === refund);
+  assert.ok(second.type === 'question.detected');
+  await f.waitFor(e => e.type === 'answer.delta' && e.questionId === second.id);
+  f.socket.send(JSON.stringify({ type: 'question.ask', text: evaluation, bypassCache: true }));
+  const third = await f.waitFor(e => e.type === 'question.detected' && e.text === evaluation && e.id !== first.id);
+  assert.ok(third.type === 'question.detected');
+  assert.ok(Date.now() - firstAcceptedAt < 500, 'A → B → A must be accepted within the old throttle window');
+  assert.equal(new Set([first.id, second.id, third.id]).size, 3);
+  await f.waitFor(e => e.type === 'answer.done' && e.questionId === third.id);
+
+  assert.deepEqual(f.events.filter(e => e.type === 'question.detected').map(e => e.text), [evaluation, refund, evaluation]);
+  assert.equal(f.events.some(e => e.type === 'transcript.final'), false, 'the cancelled automatic question must not enter the transcript');
+  const answerFor = (id: string) => f.events.filter(e => e.type === 'answer.delta' && e.questionId === id).map(e => e.text).join('');
+  assert.match(answerFor(third.id), /define success/);
+  assert.match(answerFor(third.id), /tool records/);
+  assert.match(answerFor(third.id), /Authorization/);
+  assert.equal(f.events.slice(f.events.indexOf(second)).some(e => 'questionId' in e && e.questionId === first.id), false);
+  assert.equal(f.events.slice(f.events.indexOf(third)).some(e => 'questionId' in e && e.questionId === second.id), false);
+  assert.deepEqual(f.events.filter(e => e.type === 'answer.done').map(e => e.questionId), [third.id]);
+  assert.equal(f.events.some(e => e.type === 'error'), false);
+});
+
+test('live and text modes retain the manual-question throttle', async t => {
+  for (const mode of ['live', 'text'] as const) {
+    await t.test(mode, async t => {
+      const requests: string[] = [];
+      const f = await fixture(t, { LLM_API_KEY: 'test-key', LLM_MODEL: 'test-model', ASR_PROVIDER: 'local' }, {
+        transcriber: () => ({ connect: async () => {}, append() {}, clear() {}, close() {} }),
+        answerSource: async function* (question) { requests.push(question); yield 'Test answer'; },
+      });
+      f.socket.send(JSON.stringify({ ...start, mode, speakerMode: 'interviewer' }));
+      await f.waitFor(e => e.type === 'session.ready');
+      f.socket.send(JSON.stringify({ type: 'question.ask', text: 'First question?' }));
+      f.socket.send(JSON.stringify({ type: 'question.ask', text: 'Second question?' }));
+      const limited = await f.waitFor(e => e.type === 'error' && e.code === 'QUESTION_RATE_LIMIT');
+      assert.ok(limited.type === 'error' && limited.recoverable);
+      await f.waitFor(e => e.type === 'answer.done');
+      assert.deepEqual(requests, ['First question?']);
+      assert.deepEqual(f.events.filter(e => e.type === 'question.detected').map(e => e.text), ['First question?']);
+      assert.equal(f.socket.readyState, WebSocket.OPEN);
+    });
+  }
+});
+
 test('unauthenticated clients cannot start or send questions', async t => {
   const f = await fixture(t);
   f.socket.send(JSON.stringify({ ...start, token: 'wrong' }));

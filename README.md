@@ -27,6 +27,8 @@ npm run demo
 
 Open **http://localhost:8081** and select **模拟演示** (scripted demo). The example question and reference answer appear automatically. The backend uses localhost port 8787.
 
+Once the demo starts, choose **Agent 评测** (agent evaluation), **工具超时与重试** (tool timeouts and retries), or **系统延迟** (system latency). Each exercise streams its own preset reference answer. These controls work on phone and desktop layouts, and selecting a question again replays its answer.
+
 The demo disables live provider credentials for its process and uses preset questions and answers. It does not use the microphone, download speech models or call an LLM. Demo timing is not a live AI performance measurement. Stop the two development services with Ctrl+C.
 
 The demo starts with empty profile/history and no token. It does not read, overwrite or clear data from previous installations. Demo edits and history remain in page memory and disappear on refresh; connection settings are fixed to localhost. Restart the app with `npm run dev` to use your normal saved workspace.

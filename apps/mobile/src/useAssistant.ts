@@ -231,6 +231,10 @@ export function useAssistant(
         } catch {
           return;
         }
+        if (
+          ["answer.start", "answer.timing", "answer.delta", "answer.done"].includes(event.type) &&
+          !state.current.questions.some((q) => q.id === event.questionId && !q.done)
+        ) return;
         switch (event.type) {
           case "session.ready": {
             if (state.current.id) break;

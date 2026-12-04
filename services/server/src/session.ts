@@ -137,7 +137,7 @@ export class InterviewSession {
     if (event.type === 'question.ask') {
       if (this.paused) { this.error('SESSION_PAUSED', '请继续会话后再提问。'); return; }
       if (this.enrolling) { this.error('VOICE_ENROLL_ACTIVE', '请先完成声纹录入。'); return; }
-      if (Date.now() - this.lastManualAt < 500) { this.error('QUESTION_RATE_LIMIT', '请稍候再提交问题。'); return; }
+      if (this.mode !== 'demo' && Date.now() - this.lastManualAt < 500) { this.error('QUESTION_RATE_LIMIT', '请稍候再提交问题。'); return; }
       this.lastManualAt = Date.now(); this.clearPending(); this.ask(event.text, undefined, this.recentTranscript, event.bypassCache); return;
     }
     if (event.type === 'audio.append') {

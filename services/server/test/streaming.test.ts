@@ -2,11 +2,45 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { SseParser } from '../src/sse.js';
-import { AnswerCoordinator, liveAnswerSource } from '../src/answers.js';
+import { AnswerCoordinator, demoAnswerSource, liveAnswerSource } from '../src/answers.js';
 import { loadConfig } from '../src/config.js';
 import type { Profile, ServerEvent } from '../src/protocol.js';
 
 const profile: Profile = { role: '工程师', resume: '', jobDescription: '', language: 'zh', answerStyle: 'concise' };
+
+async function demoAnswer(question: string, language: Profile['language']) {
+  const chunks: string[] = [];
+  for await (const chunk of demoAnswerSource(question, { ...profile, language }, new AbortController().signal)) chunks.push(chunk);
+  assert.ok(chunks.length > 1, 'preset answers must retain streaming delivery');
+  return chunks.join('');
+}
+
+test('agent practice presets follow profile language for Chinese and English prompts', async () => {
+  const cases = [
+    { questions: ['如何评测一个 Agent？', 'How would you evaluate an agent?'],
+      zh: [/工具记录/, /重置环境/, /服务端校验/], en: [/tool records/, /reset the environment/, /Authorization/] },
+    { questions: ['Agent 调用退款接口超时了，能直接重试吗？', 'An agent\'s refund API call timed out. Can it retry immediately?'],
+      zh: [/结果未知/, /同一个幂等键和相同参数/, /核对或转人工/], en: [/outcome is unknown/, /same key persisted/, /unchanged parameters/] },
+  ];
+  await Promise.all(cases.flatMap(item => item.questions.flatMap(question => (['zh', 'en'] as const).map(async language => {
+    const answer = await demoAnswer(question, language);
+    assert.ok(answer.startsWith(language === 'zh' ? '【演示回答】' : '[Demo answer]'));
+    for (const expected of item[language]) assert.match(answer, expected, `${language}: ${question}`);
+  }))));
+});
+
+test('unrecognized questions retain existing demo fallbacks instead of keyword-matching Agent presets', async () => {
+  const [latency, generic, agentMention, english] = await Promise.all([
+    demoAnswer('如果要优化一个系统的响应延迟，你会怎么做？', 'zh'),
+    demoAnswer('你如何处理项目中的团队分歧？', 'zh'),
+    demoAnswer('请展开：如何评测一个 Agent？', 'zh'),
+    demoAnswer('Tell me about your project.', 'en'),
+  ]);
+  assert.match(latency, /链路追踪/);
+  assert.match(generic, /业务目标和交付要求/);
+  assert.equal(agentMention, generic);
+  assert.match(english, /response time/);
+});
 
 test('SSE handles chunk boundaries, CRLF, comments, multi-line data and a final frame', () => {
   const wire = ': heartbeat\r\ndata: {"a":\r\ndata: 1}\r\n\r\ndata: [DONE]\r\n\r\n';
