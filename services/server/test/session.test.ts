@@ -380,3 +380,28 @@ test('same manual question uses session cache while regenerate explicitly makes 
   assert.equal(requests, 2);
   assert.deepEqual(f.events.filter(e => e.type === 'answer.start').map(e => e.source), ['fresh', 'cache', 'fresh']);
 });
+
+test('Agent demo punctuation variants populate the right cached answer while preserving submitted text', async t => {
+  const f = await fixture(t, {}, { demoDelayMs: 1000 });
+  f.socket.send(JSON.stringify(start));
+  await f.waitFor(e => e.type === 'session.ready');
+  const submitted = ['如何评测一个 Agent!', '如何评测一个 Agent？'];
+  const questionIds: string[] = [];
+  for (const text of submitted) {
+    f.socket.send(JSON.stringify({ type: 'question.ask', text }));
+    const question = await f.waitFor(e => e.type === 'question.detected' && e.text === text);
+    assert.ok(question.type === 'question.detected');
+    questionIds.push(question.id);
+    await f.waitFor(e => e.type === 'answer.done' && e.questionId === question.id);
+  }
+  assert.deepEqual(f.events.filter(e => e.type === 'question.detected').map(e => e.text), submitted);
+  assert.equal(new Set(questionIds).size, 2);
+  assert.deepEqual(f.events.filter(e => e.type === 'answer.start').map(e => e.source), ['fresh', 'cache']);
+  const answers = questionIds.map(id => f.events.filter(e => e.type === 'answer.delta' && e.questionId === id).map(e => e.text).join(''));
+  assert.equal(answers[0], answers[1], 'the canonical question should reuse the completed variant answer');
+  for (const answer of answers) {
+    assert.match(answer, /工具记录/);
+    assert.doesNotMatch(answer, /接手一个新项目/);
+  }
+  assert.equal(f.events.some(e => e.type === 'error'), false);
+});

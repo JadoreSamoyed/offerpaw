@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Config } from './config.js';
 import type { Profile, ServerEvent } from './protocol.js';
 import { SseParser } from './sse.js';
+import { normalizeAnswerQuestion } from './answer-pipeline.js';
 
 export type AnswerSource = (question: string, profile: Profile, signal: AbortSignal) => AsyncIterable<string>;
 
@@ -74,8 +75,18 @@ const demoPracticeAnswers = [
   },
 ];
 
+function demoQuestionKey(question: string): string {
+  return normalizeAnswerQuestion(question)
+    .replace(/\.+$/u, '').trim()
+    .replace(/\s*[,，]\s*/gu, ',')
+    .replace(/(\p{Script=Han})\s+/gu, '$1')
+    .replace(/\s+(\p{Script=Han})/gu, '$1')
+    .toLowerCase();
+}
+
 export const demoAnswerSource: AnswerSource = async function* (question, profile, signal) {
-  const practice = demoPracticeAnswers.find(item => item.questions.includes(question.trim()));
+  const key = demoQuestionKey(question);
+  const practice = demoPracticeAnswers.find(item => item.questions.some(preset => demoQuestionKey(preset) === key));
   const text = practice?.[profile.language] ?? (profile.language === 'en'
     ? '[Demo answer] I would first identify where the response time is being spent, using tracing and latency metrics. Then I would focus on the largest bottleneck, such as a slow database query or an unnecessary network call.\n\nAfter making a change, I would compare performance under the same load and check that error rates and data consistency remain acceptable. I would judge the result by the improvement users actually experience.'
     : /并发|性能|延迟|响应/.test(question)

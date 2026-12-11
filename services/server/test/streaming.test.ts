@@ -29,6 +29,55 @@ test('agent practice presets follow profile language for Chinese and English pro
   }))));
 });
 
+test('Agent demo formatting variants select the intended preset in either answer language', async () => {
+  const cases = [
+    {
+      questions: [
+        '如何评测一个Agent?',
+        '如何 评测 一个 agent？！',
+        '如何评测一个 Agent!',
+        '如何评测一个 Agent。',
+        '如何评测一个 Agent.',
+        'HOW   WOULD YOU EVALUATE AN AGENT.',
+        'How would you evaluate an agent',
+      ],
+      zh: /工具记录/, en: /tool records/,
+    },
+    {
+      questions: [
+        'Agent调用退款接口超时了,能直接重试吗?',
+        'agent 调用 退款 接口 超时了， 能 直接 重试 吗！',
+        'AGENT 调用退款接口超时了,能直接重试吗.',
+        'AN AGENT\'S REFUND API CALL TIMED OUT. CAN IT RETRY IMMEDIATELY!',
+        'An agent\'s refund API call timed out. Can it retry immediately',
+      ],
+      zh: /结果未知/, en: /outcome is unknown/,
+    },
+  ];
+  await Promise.all(cases.flatMap(item => item.questions.flatMap(question => (['zh', 'en'] as const).map(async language => {
+    const answer = await demoAnswer(question, language);
+    assert.ok(answer.startsWith(language === 'zh' ? '【演示回答】' : '[Demo answer]'));
+    assert.match(answer, item[language], `${language}: ${question}`);
+  }))));
+});
+
+test('Agent demo matching preserves extra words, internal symbols and English word boundaries', async () => {
+  const questions = [
+    '请展开：如何评测一个 Agent？',
+    '如何评测一个 Agent++？',
+    '如何不评测一个 Agent？',
+    'Howwould you evaluate an agent?',
+    'How would you evaluate an agent++?',
+    'An agent\'s refund API call timed out Can it retry immediately?',
+    'An agent\'s refund API call timed out. Can it retryimmediately?',
+  ];
+  await Promise.all(questions.flatMap(question => (['zh', 'en'] as const).map(async language => {
+    const answer = await demoAnswer(question, language);
+    assert.match(answer, language === 'zh' ? /接手一个新项目/ : /response time/, `${language}: ${question}`);
+    assert.doesNotMatch(answer, /工具记录|结果未知|tool records|outcome is unknown/);
+  })));
+});
+
 test('unrecognized questions retain existing demo fallbacks instead of keyword-matching Agent presets', async () => {
   const [latency, generic, agentMention, english] = await Promise.all([
     demoAnswer('如果要优化一个系统的响应延迟，你会怎么做？', 'zh'),
